@@ -1,0 +1,72 @@
+name: render
+on: workflow_dispatch
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Siapkan proyek
+        run: |
+          if [ ! -f render.mjs ]; then
+            Z=$(find . -iname 'pipit*.zip' -not -path './.git/*' | head -n1)
+            if [ -n "$Z" ]; then unzip -qo "$Z" -d _x; fi
+            R=$(find . -name render.mjs -not -path './.git/*' | head -n1)
+            if [ -n "$R" ]; then cp -a "$(dirname "$R")/." .; fi
+          fi
+          if [ ! -f render.mjs ] || [ ! -f web/pipit.js ] || [ ! -f mix.m4a ]; then
+            echo "::error::Isi proyek tidak ditemukan. Upload pipit-github.zip ke halaman utama repo."
+            echo "File yang ada di repo:"; find . -maxdepth 3 -not -path './.git*'
+            exit 1
+          fi
+      - run: npm i
+      - run: npx playwright install --with-deps chromium
+      # --limit besar supaya tiap mesin menyelesaikan seluruh bagiannya
+      - run: node render.mjs --fps 30 --shard ${{ matrix.shard }} --shards 20 --limit 3300
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frames-${{ matrix.shard }}
+          path: out/frames
+          retention-days: 1
+
+  gabung:
+    needs: render
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Siapkan proyek
+        run: |
+          if [ ! -f render.mjs ]; then
+            Z=$(find . -iname 'pipit*.zip' -not -path './.git/*' | head -n1)
+            if [ -n "$Z" ]; then unzip -qo "$Z" -d _x; fi
+            R=$(find . -name render.mjs -not -path './.git/*' | head -n1)
+            if [ -n "$R" ]; then cp -a "$(dirname "$R")/." .; fi
+          fi
+          if [ ! -f render.mjs ] || [ ! -f web/pipit.js ] || [ ! -f mix.m4a ]; then
+            echo "::error::Isi proyek tidak ditemukan. Upload pipit-github.zip ke halaman utama repo."
+            echo "File yang ada di repo:"; find . -maxdepth 3 -not -path './.git*'
+            exit 1
+          fi
+      - run: npm i
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: frames-*
+          merge-multiple: true
+          path: out/frames
+      - run: node render.mjs --fps 30 --gabung
+      - uses: actions/upload-artifact@v4
+        with:
+          name: video-final
+          path: out/pipit_final.mp4
